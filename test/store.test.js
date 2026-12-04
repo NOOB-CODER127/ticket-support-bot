@@ -12,24 +12,28 @@ const open = (store, ownerId = data.ownerId, now = Date.now()) => {
   return store.attach(ticket.id, `channel-${ticket.id}`);
 };
 
-test('duplicate reservations are rejected and transaction rollback leaves database usable', () => {
+test('one player can create many tickets immediately, including while another is still being created', () => {
   const store = new Store(':memory:');
   try {
-    const ticket = store.reserve(data);
-    assert.throws(() => store.reserve(data), /being created/);
-    store.attach(ticket.id, 'private-channel');
-    assert.throws(() => store.reserve(data), /private-channel/);
-    assert.equal(store.reserve({ ...data, ownerId: 'another-participant' }).status, 'creating');
+    const first = store.reserve(data);
+    const second = store.reserve(data);
+    assert.notEqual(first.id, second.id);
+    store.attach(first.id, 'private-channel');
+    const additional = Array.from({ length: 100 }, () => open(store));
+    assert.equal(store.activeForOwner(data.guildId, data.ownerId).length, 102);
+    assert.equal(new Set(additional.map(t => t.channel_id)).size, 100);
   } finally { store.close(); }
 });
 
-test('one database enforces the active-ticket constraint across connections', () => {
+test('separate database connections can create tickets for the same player', () => {
   const dir = mkdtempSync(join(tmpdir(), 'pz-test-'));
   const first = new Store(join(dir, 'tickets.sqlite'));
   const second = new Store(join(dir, 'tickets.sqlite'));
   try {
-    first.reserve(data);
-    assert.throws(() => second.reserve(data), /being created/);
+    const a = first.reserve(data);
+    const b = second.reserve(data);
+    assert.notEqual(a.id, b.id);
+    assert.equal(first.activeForOwner(data.guildId, data.ownerId).length, 2);
   } finally { first.close(); second.close(); rmSync(dir, { recursive: true }); }
 });
 
@@ -46,32 +50,31 @@ test('configuration, ticket ownership, and claims survive a restart', () => {
     store = new Store(path);
     assert.equal(store.config(data.guildId).supportRoleId, 'staff');
     assert.equal(store.byChannel(ticket.channel_id).claimed_by, 'alice');
-    assert.equal(store.active(data.guildId, data.ownerId).id, ticket.id);
+    assert.equal(store.activeForOwner(data.guildId, data.ownerId)[0].id, ticket.id);
   } finally { store.close(); rmSync(dir, { recursive: true }); }
 });
 
-test('close intent is durable and reopening cannot create a second active ticket', () => {
+test('closing and reopening one ticket does not restrict other tickets from the same player', () => {
   const store = new Store(':memory:');
   try {
     const ticket = open(store, data.ownerId, Date.now() - 120_000);
     store.beginTransition(ticket.id, 'closed', 'staff-member', 'Resolved');
     assert.equal(store.get(ticket.id).pending_state, 'closed');
-    assert.throws(() => store.reserve(data), /already have an open/);
+    const second = open(store);
     store.finishTransition(ticket.id, 'closed');
     assert.equal(store.get(ticket.id).close_reason, 'Resolved');
     assert.equal(store.claim(ticket.id, 'staff-member'), false);
-    const newer = open(store);
-    assert.throws(() => store.beginTransition(ticket.id, 'open', 'staff-member'), /another open ticket/);
-    store.deleted(newer.id);
     store.beginTransition(ticket.id, 'open', 'staff-member');
-    assert.equal(store.active(data.guildId, data.ownerId).id, ticket.id);
-    assert.throws(() => store.reserve(data), /already have an open/);
+    const third = open(store);
+    assert.equal(store.activeForOwner(data.guildId, data.ownerId).length, 3);
     store.finishTransition(ticket.id, 'open');
     assert.equal(store.get(ticket.id).closed_at, null);
+    assert.equal(store.get(second.id).status, 'open');
+    assert.equal(store.get(third.id).status, 'open');
   } finally { store.close(); }
 });
 
-test('failed creation can be retried, but rapid close/recreate is rate limited', () => {
+test('failed creation can be retried and rapid close/recreate has no cooldown', () => {
   const store = new Store(':memory:');
   try {
     const reservation = store.reserve(data);
@@ -81,7 +84,26 @@ test('failed creation can be retried, but rapid close/recreate is rate limited',
     assert.equal(store.get(ticket.id).status, 'open');
     store.beginTransition(ticket.id, 'closed', 'staff', 'Done');
     store.finishTransition(ticket.id, 'closed');
-    assert.throws(() => store.reserve(data), /one minute/);
-    assert.equal(store.reserve(data, Date.now() + 61_000).status, 'creating');
+    assert.equal(store.reserve(data, ticket.created_at).status, 'creating');
   } finally { store.close(); }
+});
+
+test('upgrading an existing database removes the old limit without losing tickets or claims', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pz-upgrade-'));
+  const path = join(dir, 'tickets.sqlite');
+  let store = new Store(path);
+  try {
+    const existing = open(store);
+    store.claim(existing.id, 'staff-member');
+    store.db.exec(`CREATE UNIQUE INDEX one_active_ticket ON tickets(guild_id, owner_id)
+      WHERE status IN ('creating','open') OR pending_state='open'`);
+    store.close();
+    store = new Store(path);
+    const another = open(store, data.ownerId, existing.created_at);
+    assert.notEqual(existing.id, another.id);
+    assert.equal(store.get(existing.id).claimed_by, 'staff-member');
+    assert.equal(store.get(existing.id).channel_id, existing.channel_id);
+    assert.equal(store.activeForOwner(data.guildId, data.ownerId).length, 2);
+    assert.equal(store.db.prepare("SELECT name FROM sqlite_master WHERE name='one_active_ticket'").get(), undefined);
+  } finally { store.close(); rmSync(dir, { recursive: true }); }
 });

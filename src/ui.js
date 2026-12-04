@@ -10,7 +10,7 @@ const safe = value => escapeMarkdown(value).replaceAll('@', '@\u200b');
 export function panel() {
   return {
     embeds: [base().setTitle('PROTOCOL ZERO | SUPPORT DESK')
-      .setDescription('**Learn. Build. Exploit. Defend.**\n\nNeed help with Protocol Zero? Choose a category below and describe your issue. We’ll open a private channel for you and the support team.\n\nOne open ticket per participant. Please keep challenge solutions and flags out of support requests.')
+      .setDescription('**Learn. Build. Exploit. Defend.**\n\nNeed help with Protocol Zero? Choose a category below and describe your issue. We’ll open a private channel for you and the support team.\n\nYou can open multiple tickets at the same time. Please keep challenge solutions and flags out of support requests.')
       .addFields(
         { name: 'Before you open a ticket', value: 'Include the affected phase, error message, and steps to reproduce. You can attach screenshots inside your ticket. Never share passwords or access tokens.' },
         { name: 'Team size', value: '2–3 members', inline: true },

@@ -6,7 +6,7 @@ A private ticket desk for **PROTOCOL ZERO: BOOT | HACK | CTF**, organised by CyS
 
 - Registration & Eligibility, Team Formation, CTF & Technical Issues, and General Support categories.
 - Subject, issue description, and optional team name / registration ID.
-- One open ticket per participant and a one-minute interval between new tickets.
+- Players can open as many tickets as they need at the same time, with no per-player cap or opening cooldown.
 - Staff claim/release controls, participant or staff closure with a reason, and staff reopening.
 - Closed tickets remain readable by the participant; staff can continue reviewing them.
 - Private, staff-only transcript download, with messages and attachment links in JSON Lines format.
@@ -87,12 +87,14 @@ Participants can now select a category and submit a ticket. The bot mentions the
 | `/ticket claim` | Support staff | Assign the current ticket to yourself |
 | `/ticket release` | Assigned staff or administrator | Release the assignment |
 | `/ticket close reason:...` | Ticket owner or support staff | Close with a resolution; keep the channel readable |
-| `/ticket reopen` | Support staff | Restore participant messaging, unless they already have another open ticket |
+| `/ticket reopen` | Support staff | Restore participant messaging, including when they have other open tickets |
 | `/ticket transcript` | Support staff | Privately download the current conversation |
 
 The ticket message also has Claim/Release, Close, Reopen, and Transcript buttons. Close opens a resolution form. Commands remain available if someone deletes the ticket's control message; restarting the bot also restores missing control messages.
 
 Existing tickets retain the support role they were created with when you change `/setup`. Move staff to that role or handle a deliberate access migration before removing it. Ticket access is defined by that role's membership; granting someone the role grants access to its tickets.
+
+Upgrading from the earlier one-ticket version: restart the bot to remove the old database limit automatically, then run `/panel` to update the panel wording. Existing tickets and assignments are preserved.
 
 ## Hosting and records
 
@@ -115,7 +117,7 @@ npm run check
 npm test
 ```
 
-Tests cover persistence, duplicate tickets, claims, close/reopen constraints, permission overwrites, staff authorisation, cross-channel button misuse, input limits, Discord builder serialization, transcript pagination, and recovery with mocked Discord calls.
+Tests cover persistence, multiple simultaneous tickets per player, migration from the old one-ticket limit, claims, independent close/reopen operations, permission overwrites, staff authorisation, cross-channel button misuse, input limits, Discord builder serialization, transcript pagination, and recovery with mocked Discord calls.
 
 The database and environment tests can also run without installing dependencies:
 
@@ -136,7 +138,7 @@ Before inviting participants, verify with separate staff and participant account
 - **Disallowed intents / login fails:** enable Message Content Intent for the application, and check the token.
 - **Commands do not appear:** confirm application/server IDs, reinstall with `applications.commands`, and run `npm run deploy`.
 - **Missing Permissions:** check the bot role, category/channel overrides, and Manage Roles / Manage Channels. `/setup` validates the main requirements.
-- **Ticket says it is being created indefinitely:** restore Discord connectivity and restart the bot. Startup finds created channels by their `pz-ticket=...` topic or releases reservations with no matching channel. Do not edit that topic while creation is in progress.
+- **Ticket creation was interrupted:** restore Discord connectivity and restart the bot. Startup finds created channels by their `pz-ticket=...` topic or releases reservations with no matching channel. Do not edit that topic while creation is in progress. Other ticket submissions from the same player can proceed independently.
 - **Close/reopen was interrupted:** restore permissions and retry the same action, or restart. The intended state is saved before permissions are changed.
 - **npm install reports EAI_AGAIN:** package registry DNS could not be resolved. Run installation in a network-enabled environment. The source is ready for installation, but full runtime validation requires the dependency.
 

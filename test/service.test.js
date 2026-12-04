@@ -69,7 +69,7 @@ test('channel creation failure releases the reservation when Discord confirms no
   try {
     guild.channels.create = async () => { throw new Error('Network failure'); };
     await assert.rejects(service.open(guild, ownerId, form), /Network failure/);
-    assert.equal(store.active(guildId, ownerId), undefined);
+    assert.equal(store.activeForOwner(guildId, ownerId).length, 0);
   } finally { store.close(); }
 });
 
@@ -100,7 +100,7 @@ test('failed permission update leaves a durable intent that startup completes', 
   } finally { store.close(); }
 });
 
-test('startup recovers orphaned creation and frees deleted ticket slots', async () => {
+test('startup recovers orphaned creation and marks deleted tickets', async () => {
   const { store, service, guild, makeChannel, channels } = fixture();
   try {
     const creating = store.reserve({ ...form, guildId, ownerId, supportRoleId });
@@ -112,6 +112,22 @@ test('startup recovers orphaned creation and frees deleted ticket slots', async 
     channels.delete('orphan');
     await service.recover(guild);
     assert.equal(store.get(creating.id).status, 'deleted');
-    assert.equal(store.active(guildId, ownerId), undefined);
+    assert.equal(store.activeForOwner(guildId, ownerId).length, 0);
+  } finally { store.close(); }
+});
+
+test('the same player can submit tickets concurrently and staff can reopen one alongside the others', async () => {
+  const { store, service, guild, channels } = fixture();
+  try {
+    const tickets = await Promise.all(Array.from({ length: 5 }, (_, i) =>
+      service.open(guild, ownerId, { ...form, subject: `Issue ${i}` })));
+    assert.equal(new Set(tickets.map(t => t.channel_id)).size, 5);
+    assert.equal(store.activeForOwner(guildId, ownerId).length, 5);
+    const first = tickets[0];
+    const channel = channels.get(first.channel_id);
+    await service.transition(guild, channel, first.id, 'closed', 'staff', 'Resolved');
+    assert.equal(store.activeForOwner(guildId, ownerId).length, 4);
+    await service.transition(guild, channel, first.id, 'open', 'staff');
+    assert.equal(store.activeForOwner(guildId, ownerId).length, 5);
   } finally { store.close(); }
 });

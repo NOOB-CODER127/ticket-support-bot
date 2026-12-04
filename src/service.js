@@ -18,47 +18,45 @@ export class TicketService {
   }
 
   async open(guild, ownerId, data) {
-    return this.locked(`owner:${ownerId}`, async () => {
-      const config = this.store.config(guild.id);
-      if (!config) throw new UserError('Support has not been configured. Please contact an organiser.');
-      const parent = await guild.channels.fetch(config.categoryId);
-      const role = await guild.roles.fetch(config.supportRoleId);
-      if (!parent || parent.type !== ChannelType.GuildCategory || !role) {
-        throw new UserError('The support category or role is missing. An organiser needs to run /setup again.');
-      }
-      const ticket = this.store.reserve({ ...data, guildId: guild.id, ownerId, supportRoleId: role.id });
-      let channel;
+    const config = this.store.config(guild.id);
+    if (!config) throw new UserError('Support has not been configured. Please contact an organiser.');
+    const parent = await guild.channels.fetch(config.categoryId);
+    const role = await guild.roles.fetch(config.supportRoleId);
+    if (!parent || parent.type !== ChannelType.GuildCategory || !role) {
+      throw new UserError('The support category or role is missing. An organiser needs to run /setup again.');
+    }
+    const ticket = this.store.reserve({ ...data, guildId: guild.id, ownerId, supportRoleId: role.id });
+    let channel;
+    try {
+      channel = await guild.channels.create({
+        name: `ticket-${String(ticket.id).padStart(4, '0')}`,
+        type: ChannelType.GuildText, parent: parent.id,
+        topic: `pz-ticket=${ticket.id}`,
+        permissionOverwrites: ticketOverwrites(ticket, this.botId),
+        reason: `Protocol Zero ticket #${ticket.id}`,
+      });
+      this.store.attach(ticket.id, channel.id);
+    } catch (error) {
+      // A network timeout may mean Discord created the channel. Reconcile by topic
+      // before releasing the reservation, so a retry cannot create duplicates.
       try {
-        channel = await guild.channels.create({
-          name: `ticket-${String(ticket.id).padStart(4, '0')}`,
-          type: ChannelType.GuildText, parent: parent.id,
-          topic: `pz-ticket=${ticket.id}`,
-          permissionOverwrites: ticketOverwrites(ticket, this.botId),
-          reason: `Protocol Zero ticket #${ticket.id}`,
-        });
-        this.store.attach(ticket.id, channel.id);
-      } catch (error) {
-        // A network timeout may mean Discord created the channel. Reconcile by topic
-        // before releasing the reservation, so a retry cannot create duplicates.
-        try {
-          const channels = await guild.channels.fetch();
-          channel = channels.find(c => c?.topic === `pz-ticket=${ticket.id}`);
-          if (channel) this.store.attach(ticket.id, channel.id);
-          else this.store.abandon(ticket.id);
-        } catch (recoveryError) {
-          logError(`Creation recovery pending for ticket ${ticket.id}`, recoveryError);
-        }
-        if (!this.store.get(ticket.id)?.channel_id) throw error;
+        const channels = await guild.channels.fetch();
+        channel = channels.find(c => c?.topic === `pz-ticket=${ticket.id}`);
+        if (channel) this.store.attach(ticket.id, channel.id);
+        else this.store.abandon(ticket.id);
+      } catch (recoveryError) {
+        logError(`Creation recovery pending for ticket ${ticket.id}`, recoveryError);
       }
-      const saved = this.store.get(ticket.id);
-      await this.refresh(channel, saved).catch(error => logError(`Ticket ${ticket.id} card pending`, error));
-      // Explicit IDs only: participant-provided content never triggers mentions.
-      await channel.send({ content: `<@${ownerId}> <@&${role.id}> — your support ticket is ready.`,
-        allowedMentions: { users: [ownerId], roles: [role.id] } })
-        .catch(error => logError(`Ticket ${ticket.id} notification failed`, error));
-      await this.audit(guild, `Ticket #${ticket.id} opened by <@${ownerId}> · ${data.category} · <#${channel.id}>`);
-      return saved;
-    });
+      if (!this.store.get(ticket.id)?.channel_id) throw error;
+    }
+    const saved = this.store.get(ticket.id);
+    await this.refresh(channel, saved).catch(error => logError(`Ticket ${ticket.id} card pending`, error));
+    // Explicit IDs only: participant-provided content never triggers mentions.
+    await channel.send({ content: `<@${ownerId}> <@&${role.id}> — your support ticket is ready.`,
+      allowedMentions: { users: [ownerId], roles: [role.id] } })
+      .catch(error => logError(`Ticket ${ticket.id} notification failed`, error));
+    await this.audit(guild, `Ticket #${ticket.id} opened by <@${ownerId}> · ${data.category} · <#${channel.id}>`);
+    return saved;
   }
 
   async refresh(channel, ticket) {

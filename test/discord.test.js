@@ -62,6 +62,19 @@ test('forged ticket IDs cannot act in a different ticket channel', async () => {
   assert.match(replies[0], /matching support ticket/);
 });
 
+test('players with existing tickets can open another ticket form', async () => {
+  let shown;
+  const handler = createHandler({
+    store: { config: () => ({}), activeForOwner: () => [ticket] },
+    service: {}, guildId: ticket.guild_id, botId,
+  });
+  await handler({ guildId: ticket.guild_id, user: { id: ticket.owner_id }, values: ['technical'],
+    inCachedGuild: () => true, isButton: () => false, isChatInputCommand: () => false,
+    isStringSelectMenu: () => true, isModalSubmit: () => false, customId: 'pz:create',
+    showModal: async modal => { shown = modal.toJSON(); } });
+  assert.equal(shown.custom_id, 'pz:open:technical');
+});
+
 test('log validation rejects public visibility and unrelated role grants', () => {
   const guild = { id: ticket.guild_id, roles: { everyone: {}, cache: new Map() } };
   const channel = { type: ChannelType.GuildText, permissionsFor: () => new PermissionsBitField([P.ViewChannel]),

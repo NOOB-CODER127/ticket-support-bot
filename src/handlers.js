@@ -100,8 +100,6 @@ export function createHandler({ store, service, guildId, botId, isReady = () => 
         const category = categoryFor(interaction.values[0]);
         if (!category) throw new UserError('Choose a valid support category.');
         if (!store.config(guildId)) throw new UserError('Support is not configured. Please contact an organiser.');
-        const active = store.active(guildId, interaction.user.id);
-        if (active) throw new UserError(active.channel_id ? `Your open ticket is <#${active.channel_id}>.` : 'Your ticket is being created. Please wait.');
         return await interaction.showModal(openModal(category));
       }
       if (interaction.isModalSubmit() && interaction.customId.startsWith('pz:open:')) {
