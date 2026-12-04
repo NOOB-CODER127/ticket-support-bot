@@ -1,0 +1,19 @@
+{
+  "name": "protocol-zero-support",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Private Discord support tickets for Protocol Zero",
+  "engines": { "node": ">=24.17.0" },
+  "scripts": {
+    "start": "node --env-file=.env src/index.js",
+    "deploy": "node --env-file=.env src/deploy.js",
+    "test": "node --test --test-isolation=none",
+    "test:core": "node --test --test-isolation=none test/store.test.js test/env.test.js",
+    "check": "node --check src/index.js && node --check src/handlers.js && node --check src/service.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": { "discord.js": "14.28.0" }
+}
